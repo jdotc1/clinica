@@ -135,11 +135,18 @@ def _get_transformation_cmd(
     reference_image: Path,
     flirt_matrix: Path,
     mrtrix_matrix: Path,
-) -> str:
+) -> List[str]:
     for file in (source_image, reference_image, flirt_matrix):
         _check_file_presence(file)
 
-    return f"transformconvert {flirt_matrix} {source_image} {reference_image} flirt_import {mrtrix_matrix}"
+    return [
+        "transformconvert",
+        str(flirt_matrix),
+        str(source_image),
+        str(reference_image),
+        "flirt_import",
+        str(mrtrix_matrix),
+    ]
 
 
 def convert_flirt_to_mrtrix_transformation(
@@ -173,7 +180,7 @@ def convert_flirt_to_mrtrix_transformation(
     mrtrix_matrix : Path
         Transformation matrix in MRtrix format.
     """
-    import os
+    import subprocess
 
     from clinica.utils.check_dependency import ThirdPartySoftware, check_software
 
@@ -186,6 +193,6 @@ def convert_flirt_to_mrtrix_transformation(
     cmd = _get_transformation_cmd(
         source_image, reference_image, flirt_matrix, mrtrix_matrix
     )
-    os.system(cmd)
+    subprocess.run(cmd, check=True)
 
     return mrtrix_matrix

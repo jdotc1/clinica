@@ -169,12 +169,16 @@ def test_get_transformation_cmd(tmp_path):
         tmp_path
     )
 
-    assert (
-        _get_transformation_cmd(
-            source_image, reference_image, flirt_matrix, mrtrix_matrix
-        )
-        == f"transformconvert {flirt_matrix} {source_image} {reference_image} flirt_import {mrtrix_matrix}"
-    )
+    assert _get_transformation_cmd(
+        source_image, reference_image, flirt_matrix, mrtrix_matrix
+    ) == [
+        "transformconvert",
+        str(flirt_matrix),
+        str(source_image),
+        str(reference_image),
+        "flirt_import",
+        str(mrtrix_matrix),
+    ]
 
 
 def test_get_transformation_cmd_error(tmp_path):
@@ -197,7 +201,7 @@ def test_convert_flirt_to_mrtrix_transformation(tmp_path, mocker):
     )
 
     mocker.patch("clinica.utils.check_dependency.check_software", return_value=None)
-    mocker.patch("os.system", return_value=None)
+    mocker.patch("subprocess.run", return_value=None)
 
     source_image, reference_image, flirt_matrix, output_matrix = _create_files_helper(
         tmp_path
@@ -215,3 +219,49 @@ def test_convert_flirt_to_mrtrix_transformation(tmp_path, mocker):
         )
         == Path("mrtrix_matrix.mat").resolve()
     )
+
+
+@pytest.mark.parametrize(
+    "suffix", ["space name", "quote'file", "semi;colon", "$(command)"]
+)
+def test_transformconvert_preserves_literal_paths(tmp_path, mocker, suffix):
+    from clinica.pipelines.dwi.connectome.utils import (
+        convert_flirt_to_mrtrix_transformation,
+    )
+
+    mocker.patch("clinica.utils.check_dependency.check_software", return_value=None)
+    run = mocker.patch("subprocess.run")
+    paths = [tmp_path / f"{stem}-{suffix}" for stem in ("src", "ref", "flirt")]
+    for path in paths:
+        path.touch()
+    output = tmp_path / f"output-{suffix}"
+
+    assert convert_flirt_to_mrtrix_transformation(*paths, str(output)) == output
+    run.assert_called_once_with(
+        [
+            "transformconvert",
+            str(paths[2]),
+            str(paths[0]),
+            str(paths[1]),
+            "flirt_import",
+            str(output),
+        ],
+        check=True,
+    )
+
+
+def test_transformconvert_propagates_failure(tmp_path, mocker):
+    import subprocess
+
+    from clinica.pipelines.dwi.connectome.utils import (
+        convert_flirt_to_mrtrix_transformation,
+    )
+
+    mocker.patch("clinica.utils.check_dependency.check_software", return_value=None)
+    mocker.patch(
+        "subprocess.run",
+        side_effect=subprocess.CalledProcessError(1, "transformconvert"),
+    )
+    paths = _create_files_helper(tmp_path)
+    with pytest.raises(subprocess.CalledProcessError):
+        convert_flirt_to_mrtrix_transformation(*paths[:3])
